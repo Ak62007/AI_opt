@@ -34,3 +34,4 @@ What I decided, why, and when. Newest at the bottom of each section.
 - **Before 2026-12-16:** count each word once per hypothesis (presence, not frequency), and only keep words seen in at least 50 training hypotheses.
 - **2026-12-16:** PMI uses add-10 smoothing on each label's count. I won't tune the smoothing or the ≥50 filter on the held-out part; tuning waits for a proper validation split.
 - **2026-12-20:** shared code goes in `src/scripts/` instead of being copied between notebook cells.
+- **2026-12-22:** split the single Phase 0 notebook into one notebook per task, numbered in reading order. Each notebook has its own setup, so it runs on its own.

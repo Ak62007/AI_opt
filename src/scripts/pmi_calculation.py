@@ -76,63 +76,51 @@ def pmi_calculator(text: pd.Series, label: pd.Series) -> pd.DataFrame:
     
     return pmi
 
-def pmi_accuracy_calc(df: pd.DataFrame, pmi_table: pd.DataFrame) -> float:
-    """Given hypotheses and a pmi table it returns the accuracy of the summed-PMI classifier
-
-    Args:
-        df (pd.DataFrame): hypotheses with 'words' and 'label' columns
-        pmi_table (pd.DataFrame): pmi table from pmi_calculator
-
-    Returns:
-        float: accuracy in percent
-    """
-    pmi_accuracy = 0
-    for row in df.itertuples():
-        label = row.label
-        words = list(row.words)
-
-        label_support = {
-            'neutral': 0,
-            'entailment': 0,
-            'contradiction': 0
-        }
-
-        for word in words:
-            if word in pmi_table.index:
-                word_pmi = pmi_table.loc[word]
-                label_support['neutral'] += word_pmi['neutral_pmi']
-                label_support['entailment'] += word_pmi['entailment_pmi']
-                label_support['contradiction'] += word_pmi['contradiction_pmi']
-                
-        prediction = max(label_support, key=label_support.get)
-
-        if prediction == label:
-            pmi_accuracy += 1
-            
-    pmi_accuracy = round((pmi_accuracy / len(df)) * 100, 2)
-    
-    return pmi_accuracy
-
-def pmi_predict(words: pd.Series, pmi_table: pd.DataFrame) -> pd.Series:
+def pmi_predict(words: pd.Series, pmi_table: pd.DataFrame, correct_bias: bool = False) -> pd.Series:
     """Given the words of each hypothesis and a pmi table it returns the predicted labels
 
     Args:
         words (pd.Series): set of words per hypothesis
         pmi_table (pd.DataFrame): pmi table from pmi_calculator
+        correct_bias (bool): subtract the average word's pmi for each known word
 
     Returns:
         pd.Series: predicted label per hypothesis
     """
     labels = ['neutral', 'entailment', 'contradiction']
-    lookup = dict(zip(pmi_table.index, pmi_table[[f'{l}_pmi' for l in labels]].to_numpy()))
+    pmi_cols = [f'{l}_pmi' for l in labels]
+    lookup = dict(zip(pmi_table.index, pmi_table[pmi_cols].to_numpy()))
+
+    # average word's pmi per label, each word weighted by how many hypotheses contain it
+    avg_word_lbl_pmi = np.zeros(len(labels))
+    if correct_bias:
+        weight = pmi_table['total'] / pmi_table['total'].sum()
+        avg_word_lbl_pmi = pmi_table[pmi_cols].multiply(weight, axis=0).sum().to_numpy()
 
     predictions = []
     for word_set in words:
         support = np.zeros(len(labels))
+        no_of_words = 0
         for word in word_set:
             if word in lookup:
                 support += lookup[word]
+                no_of_words += 1
+        support -= avg_word_lbl_pmi * no_of_words
         # argmax returns the first maximum, so ties go to neutral
         predictions.append(labels[int(support.argmax())])
 
     return pd.Series(predictions, index=words.index, name='prediction')
+
+def pmi_accuracy_calc(df: pd.DataFrame, pmi_table: pd.DataFrame, correct_bias: bool = False) -> float:
+    """Given hypotheses and a pmi table it returns the accuracy of the summed-PMI classifier
+
+    Args:
+        df (pd.DataFrame): hypotheses with 'words' and 'label' columns
+        pmi_table (pd.DataFrame): pmi table from pmi_calculator
+        correct_bias (bool): subtract the average word's pmi for each known word
+
+    Returns:
+        float: accuracy in percent
+    """
+    predictions = pmi_predict(df['words'], pmi_table, correct_bias)
+    return round((predictions == df['label']).mean() * 100, 2)

@@ -1,7 +1,7 @@
 # Phase 0: EDA on MNLI
 
-**Status (2026-12-20):** steps 1–4 done. Next: step 5 (premise reuse) and step 6 (overlap between train and the dev sets).
-**Notebook:** `notebooks/01_loading_initial_eda.ipynb`. **Shared code:** `src/scripts/pmi_calculation.py`.
+**Status (2026-12-22):** steps 1–4 done. Next: step 5 (premise reuse) and step 6 (overlap between train and the dev sets).
+**Notebooks:** steps 1–2 in [`01_data_overview`](../../notebooks/01_data_overview.ipynb), step 3 in [`02_length_analysis`](../../notebooks/02_length_analysis.ipynb), step 4 in [`03_word_label_associations`](../../notebooks/03_word_label_associations.ipynb) (PMI and controls) and [`04_hypothesis_only_classifiers`](../../notebooks/04_hypothesis_only_classifiers.ipynb) (classifiers and the bias correction). **Shared code:** `src/scripts/pmi_calculation.py`.
 
 ## The big question
 In MNLI, a crowdworker read a premise and wrote three hypotheses: one definitely true (entailment), one that might be true (neutral) and one definitely false (contradiction).
@@ -90,7 +90,7 @@ To get one prediction per hypothesis: every known word votes for its most common
 | Train part | 38.88% |
 | Held-out | **38.43%** |
 
-That's only about 0.6 points above length alone. It predicted neutral for about 80–86% of hypotheses: neutral hypotheses are longer, so common words with no real signal end up with "neutral" as their majority label, and they outvote the few useful words. Ties also went to neutral.
+That's only about 0.6 points above length alone. It predicted neutral for 84.0% of held-out hypotheses: neutral hypotheses are longer, so common words with no real signal end up with "neutral" as their majority label, and they outvote the few useful words. Ties also went to neutral.
 
 The lesson: **every word getting an equal vote is a bad way to combine evidence.** "the" counts as much as "never".
 
@@ -119,10 +119,10 @@ Using the log makes it symmetric (twice as likely = +0.69, half as likely = −0
 | Entailment | suppose (90), various, yes, goodbye, observed, indeed, sometimes (711), some (5,030), potentially, ought, aware | 0.55 |
 
 **Words that argue against a label** (most negative PMI):
-- Against entailment: never, hate, none, refused, totally, no, nobody, nothing.
-- Against contradiction: sometimes, also, some, might, besides, somewhat, may, maybe.
+- Against entailment: never, hate, none, refused, totally, whatsoever, hated, no, nobody, perfectly.
+- Against contradiction: sometimes, also, some, might, besides, somewhat, occasionally, addition, slightly, may.
 
-These are mirror images. Contradiction hypotheses use absolute negative words. Entailment hypotheses avoid them, and contradiction hypotheses avoid soft, hedging words like "some", "might" and "maybe".
+These are mirror images. Contradiction hypotheses use absolute negative words. Entailment hypotheses avoid them, and contradiction hypotheses avoid soft, hedging words like "some", "might" and "may".
 
 At this point the lists were only candidates. They could come from real annotator habits, from luck, or from my pipeline. The two controls test the last two.
 
@@ -172,6 +172,13 @@ I ran the same pipeline on the premises, with the real labels. Each premise appe
 | Shuffled labels | about 0.33 (about 0.04 for frequent words) | Luck |
 | Premises, real labels | 0.02 | My pipeline and the data design |
 
+### Why these words?
+**"Also" and "because" (neutral).** In MNLI, neutral doesn't mean balanced or "seeing both sides". It means the premise neither confirms nor rules out the hypothesis. The easiest way to write one is to take the premise and add something it doesn't say. "Also" adds an extra fact, and "because" adds a reason the premise never gives. For example, the premise "i haven't been [bowling] for a while just don't have the time" became the neutral hypothesis "I don't have time for bowling because of our new baby." The reason might be true, but the premise doesn't say so.
+
+**"Demons" and "vampire" (neutral).** These come mostly from fiction premises ("demons": 63 of its 69 hypotheses). But genre alone can't explain the label, because fiction is balanced: a third of each label. What matters is that most of these premises don't mention demons at all: only 6 of the 69 do. The annotator invented them, and adding new, made-up detail is a neutral move. For example, "a glacier stream flowed past…" became "The stream was colored red by blood of demons."
+
+**"The" (slightly neutral, +0.09).** This isn't luck: at its frequency, luck reaches only about 0.04. Neutral hypotheses are longer, so they're more likely to contain any common word. 54% of neutral hypotheses contain "the", against 48% of entailments and 47% of contradictions. Among hypotheses of the same length, the gap mostly disappears (for 16+ words it's gone). So it's mainly a length effect.
+
 ### Summed-PMI classifier
 To turn the PMI table into a classifier: for each hypothesis, add up the PMI of its known words separately for each label, and predict the label with the highest total. Each word now votes with its strength, so "the" adds almost nothing and "never" adds a lot.
 
@@ -186,6 +193,7 @@ Adding is right because PMI is a log: independent pieces of evidence multiply, a
 | Length only | 37.95% | 37.80% | 0.15 |
 | Majority vote of words | 38.88% | 38.43% | 0.45 |
 | **Summed PMI** | 48.02% | **47.36%** | 0.66 |
+| **Summed PMI, bias-corrected** (see below) | 52.56% | **51.29%** | 1.27 |
 
 **Summed PMI is about 14 points above the floor and 9 points above majority voting.** Weighting words by strength matters a lot. The train/held-out gap is still small (0.66), so the PMI table generalizes; the model is limited by how much signal the words carry, not by overfitting.
 
@@ -212,12 +220,65 @@ It predicts neutral for **69.6%** of hypotheses (entailment 13.8%, contradiction
 | 12–15 | 16,133 | 38.9% | 76.6% | 48.5% |
 | 16+ | 7,544 | 41.7% | 82.6% | 48.6% |
 
-The predicted neutral share rises with length much faster than the true share. My working explanation: neutral hypotheses are longer, so an average word appears a bit more often in neutral hypotheses and gets a small positive neutral PMI (like "the" at +0.09). Summed over many words, these small amounts add up, so longer hypotheses get pushed towards neutral. Even for 1–5-word hypotheses, though, it predicts neutral 54% of the time against a true 20%, so length isn't the whole story. I haven't proven this yet; it's a hypothesis to check.
+The predicted neutral share is far too high at every length, and it rises with length much faster than the true share.
+
+**Why:** it's the same effect as "the", but for every word. Neutral hypotheses are longer, so almost every word appears in them a bit more often. Weighted by how often words appear, the average word has PMI **+0.05 for neutral, −0.03 for entailment and −0.08 for contradiction**. So every word, even "is" or "was", gives neutral a small head start of about 0.13 over contradiction:
+- **Short hypotheses:** a 4-word hypothesis starts about 0.5 ahead for neutral, and only a strong word like "never" can overcome that. That's why even 1–5-word hypotheses get neutral 54% of the time. The words that most often pushed short, wrongly predicted hypotheses to neutral were "the", "was", "is", "it" and "are".
+- **Longer hypotheses:** more words mean a bigger head start, so the neutral share keeps rising with length.
+
+**The cause is my simplification.** I only add the PMI of words that are **present**. Full Naive Bayes would also count the words that are absent, and that would probably balance this out, because neutral hypotheses are "expected" to contain more words.
+
+### Fixing the neutral bias
+**The idea:** measure what an average word gives each label, and subtract it once for every known word in the hypothesis. Then each word only counts for how much it **differs from an average word**:
+
+**score = sum of the PMIs of the known words − (number of known words × average word's PMI)**
+
+The "average word" isn't a real word. It's the average PMI of the words you meet in training hypotheses, with each word weighted by how many hypotheses contain it (its `total`). Without the weighting, rare words like "demons" would count as much as "the", which isn't what a typical hypothesis looks like. The values: **+0.053 for neutral, −0.034 for entailment, −0.076 for contradiction**.
+
+**Example** (made-up word PMIs): "The kids were playing outside", true label entailment.
+- Plain sum: neutral +0.31, entailment +0.08, contradiction −0.44, so it predicts **neutral** (wrong). Every word, even "the" and "were", gave neutral a small push.
+- Subtract 5 × the average word: neutral +0.06, entailment +0.23, contradiction −0.04, so it predicts **entailment** (right). "The" and "were" now count for about 0, and "playing", which leans towards entailment more than an average word, decides it.
+
+A strong word like "never" is barely affected, because the correction is only 0.03–0.08 per word. It removes the background lean, not real signal.
+
+**Why it's honest:** the average comes only from the training-side PMI table, and there's nothing in it that I tuned on held-out. Dividing by the number of words instead doesn't help at all: dividing all three totals by the same number can't change which one is largest.
+
+**Check:** with the correction switched off, the same function gives exactly 47.36%, the original result.
+
+**Results on held-out:**
+| Predicted share | Before | After | Truth |
+|---|---|---|---|
+| Neutral | 69.6% | 32.0% | 33.3% |
+| Entailment | 13.8% | 34.9% | 33.3% |
+| Contradiction | 16.6% | 33.1% | 33.3% |
+
+| True ↓ / Predicted → | Neutral | Entailment | Contradiction | Recall (before → after) |
+|---|---|---|---|---|
+| Neutral | 12,279 | 8,336 | 5,579 | 84.4% → 46.9% |
+| Entailment | 7,479 | 13,165 | 5,551 | 22.4% → 50.3% |
+| Contradiction | 5,427 | 5,903 | 14,865 | 35.3% → 56.7% |
+
+| Hypothesis length | True neutral share | Predicted neutral, before | Predicted neutral, after | Accuracy, after |
+|---|---|---|---|---|
+| 1–5 words | 20.1% | 54.3% | 26.0% | 49.4% |
+| 6–8 | 29.7% | 64.5% | 29.8% | 52.1% |
+| 9–11 | 35.4% | 71.6% | 33.1% | 51.9% |
+| 12–15 | 38.9% | 76.6% | 34.7% | 51.0% |
+| 16+ | 41.7% | 82.6% | 37.3% | 50.1% |
+
+**What it means:**
+- **The correction did what I intended.** Predictions are now balanced, and the predicted neutral share follows the true share at every length instead of overshooting it. Short hypotheses benefit most: their accuracy went from 43.2% to 49.4%.
+- **Held-out accuracy rose from 47.36% to 51.29%**, about 18 points above the floor.
+- **Entailment went from swamped to found half the time** (22% → 50% recall). The entailment signal was there; it was just buried under the neutral lean.
+- **Contradiction trades precision for recall.** Before, a contradiction prediction was right 71% of the time but only 35% of contradictions were found. Now it finds 57% and is right 57% of the time. Before, the model only said contradiction when a strong word like "never" overcame the neutral lean; now weaker clues count too.
+- **The train/held-out gap doubled, from 0.66 to 1.27.** After the correction, the small, word-specific differences decide many more predictions. Those differences are least reliable for rare words, where part of the PMI is luck from the training data (see Control 1). So some of what the model now uses is noise that doesn't carry over to new data. The gap is still small.
+
+**What it doesn't fix:** it's one fixed correction per label, the same for every word, so it's a rough fix, not a learned one. Words are still treated as independent, so "no" and "any" can still be counted twice. Logistic regression in Phase 1 learns the word weights and a bias per label together, from the data.
 
 ## What this means for the project
 1. **MNLI has real annotation artifacts in the hypotheses.** They are strongest for contradiction (negation words), clear for neutral (adding reasons or extra detail: "because", "also"), and weakest for entailment.
-2. **A simple word-counting model with no premise gets 47.4%**, 14 points above the floor. So any model's accuracy has to be read against that: part of what models learn on MNLI can be these clues rather than inference.
-3. **The real hypothesis-only baseline** (later in Phase 0) should land at or above this, because it can combine words better than Naive Bayes. I've read that published hypothesis-only models get about 52–55% on MNLI, but **I still have to verify that number in the papers** (Gururangan et al. 2018; Poliak et al. 2018).
+2. **A simple word-counting model with no premise gets 47.4%, or 51.3% with the length bias corrected**, 14–18 points above the floor. So any model's accuracy has to be read against that: part of what models learn on MNLI can be these clues rather than inference.
+3. **The real hypothesis-only baseline** (later in Phase 0) should land at or above this, because it can combine words better than Naive Bayes. Published hypothesis-only models get **53–55% on MNLI** (and about 67–69% on SNLI; Gururangan et al. 2018; Poliak et al. 2018). My simple word model gets 47.4%, or 51.3% with the neutral bias removed, so it's already most of the way there. Their numbers are on the dev sets, not my held-out split, so the comparison is only rough.
 4. **HANS matters.** If a model learned "never → contradiction", it will fail on examples built to break such shortcuts. That's why HANS is in my robustness table.
 5. **The artifacts are strong but narrow.** "No" appears in only about 4% of hypotheses and "never" in about 2%. A strong clue helps only on the hypotheses that contain it.
 
@@ -231,4 +292,6 @@ The predicted neutral share rises with length much faster than the true share. M
 - **Wrong labels in a control:** I first ran the premise control with shuffled labels, which made it a second luck test.
 - **Matching by position:** dividing by `p_label.values` matched labels by position in the wrong order. It only gave correct results because the labels are balanced. Always match labels by name.
 - **Unseeded, ungrouped split:** my first split sampled rows with no seed. Results weren't reproducible, and the same premise ended up on both sides.
+- **Sign error in the bias correction:** I added the average word's PMI instead of subtracting it, which doubled the bias. Accuracy fell to 39.7%. Lesson: after a fix, check that it did what I intended (here, the predicted shares), not just the accuracy.
+- **Columns made by hand:** my first version of the correction read a `weigth` column that only existed because I'd added it in the notebook. A shared function should compute what it needs from its inputs.
 - **Predictions:** I didn't write predictions before some experiments. From now on, I write them first.
