@@ -13,4 +13,4 @@ This is where I write down what I find in this project, in my own words. The not
 | File | What's in it | Status |
 |---|---|---|
 | [decisions.md](decisions.md) | Project scope, evaluation protocol, hardware and other decisions | Ongoing |
-| [findings/phase0_eda.md](findings/phase0_eda.md) | Phase 0 EDA on MNLI: genres, lengths, words and labels (annotation artifacts) | Steps 1–4 done |
+| [findings/phase0_eda.md](findings/phase0_eda.md) | Phase 0 EDA on MNLI: genres, lengths, words and labels (annotation artifacts), premise reuse, train–dev overlap | Steps 1–6 done |

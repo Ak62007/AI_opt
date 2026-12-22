@@ -1,7 +1,7 @@
 # Phase 0: EDA on MNLI
 
-**Status (2026-12-22):** steps 1–4 done. Next: step 5 (premise reuse) and step 6 (overlap between train and the dev sets).
-**Notebooks:** steps 1–2 in [`01_data_overview`](../../notebooks/01_data_overview.ipynb), step 3 in [`02_length_analysis`](../../notebooks/02_length_analysis.ipynb), step 4 in [`03_word_label_associations`](../../notebooks/03_word_label_associations.ipynb) (PMI and controls) and [`04_hypothesis_only_classifiers`](../../notebooks/04_hypothesis_only_classifiers.ipynb) (classifiers and the bias correction). **Shared code:** `src/scripts/pmi_calculation.py`.
+**Status (2026-12-22):** steps 1–6 done. Next: the final validation split.
+**Notebooks:** steps 1–2 in [`01_data_overview`](../../notebooks/01_data_overview.ipynb), step 3 in [`02_length_analysis`](../../notebooks/02_length_analysis.ipynb), step 4 in [`03_word_label_associations`](../../notebooks/03_word_label_associations.ipynb) (PMI and controls) and [`04_hypothesis_only_classifiers`](../../notebooks/04_hypothesis_only_classifiers.ipynb) (classifiers and the bias correction), step 5 in [`05_premise_reuse`](../../notebooks/05_premise_reuse.ipynb), step 6 in [`06_train_dev_overlap`](../../notebooks/06_train_dev_overlap.ipynb). **Shared code:** `src/scripts/pmi_calculation.py`.
 
 ## The big question
 In MNLI, a crowdworker read a premise and wrote three hypotheses: one definitely true (entailment), one that might be true (neutral) and one definitely false (contradiction).
@@ -275,6 +275,42 @@ A strong word like "never" is barely affected, because the correction is only 0.
 
 **What it doesn't fix:** it's one fixed correction per label, the same for every word, so it's a rough fix, not a learned one. Words are still treated as independent, so "no" and "any" can still be counted twice. Logistic regression in Phase 1 learns the word weights and a bias per label together, from the data.
 
+## Step 5: premise reuse (checking my assumptions)
+Until now I assumed a simple structure: **each premise has exactly 3 hypotheses, one per label, the label matches the letter in `pairID`, and one premise text ↔ one `promptID`.** My grouped split, the premise control and "premise length is the same for every label" all rely on it. I should have checked this before the modelling in step 4. It turned out to hold well enough that nothing in step 4 changes.
+
+| Claim | Result on train |
+|---|---|
+| Every premise has 3 hypotheses | True for 125,748 of 128,107 premises (98.2%). 1,849 have 6 and 476 have 9; 34 have 1, 2, 4 or 5 |
+| One of each label | Same 98.2%. The 6 and 9 premises have two or three of each label. Only 34 premises break the balance |
+| Label = letter in `pairID` | True for every row |
+| One text ↔ one `promptID` | 151 `promptID`s have two texts; 152 premise texts (normalized) have several `promptID`s |
+
+**What's behind the exceptions:**
+- **Reused premises.** The 6 and 9 premises are the same premise given to 2 or 3 writers, each writing one hypothesis per label. They're all travel (1,825) and slate (500), so travel and slate premises are reused more than the other genres. The two "texts" in 151 of these `promptID`s are the same sentence with encoding differences, mostly broken accents ("Musée" stored as "Mus??e", in 119 of them). Because of the reuse, **`pairID` is not unique**: 15,404 rows share a `pairID` with another row, so I can't use it as a row key.
+- **Train labels are the writers' labels.** Every label matches the `pairID` letter, so train has no validator relabeling. Label noise will only show up in the dev sets, which have validator labels.
+- **Premise texts under several `promptID`s** (1,005 rows) are mostly short, generic lines ("Of course not.", "What is it?", "I blinked.") and repeated government boilerplate. Median length: 3 words. Most are fiction (642 rows) and government (255).
+- **Junk pairs.** 114 premise–hypothesis pairs appear more than once, and 84 of them have conflicting labels. Many have placeholder hypotheses like "n/a", "na" or "asdasd". They're a tiny share, but they're unlearnable noise.
+
+**What it means for my grouped split.** Grouping by `promptID` already keeps reused premises together, because a reused premise keeps its `promptID`. The only leak is premise texts shared across `promptID`s: **154 held-out rows (0.20%)** have a premise that's also in train. Almost all are short, generic lines, so the leak gives away very little. Grouping by normalized premise text as well would remove it.
+
+This also explains the small values in Control 2. A premise word gets a PMI of exactly 0 only if every premise it appears in has the same number of each label. The words with the largest premise PMI ("genre", "1947", "gaps") each appear in one of the 34 unbalanced premises, which leaves them with, for example, 20 contradiction rows against 19 entailment and 19 neutral. That gives a PMI of about 0.02.
+
+## Step 6: overlap between train and the dev sets
+The dev sets are my test sets, so I checked whether their examples, premises or hypotheses also appear in train. Text is normalized (lowercase, trimmed, collapsed whitespace).
+
+| | Dev-matched | Dev-mismatched |
+|---|---|---|
+| Exact (premise, hypothesis) pair in train | 0 | 0 |
+| Premise in train | 308 rows (3.14%) | 12 rows (0.12%) |
+| Hypothesis in train | 66 rows (0.67%) | 18 rows (0.18%) |
+
+- **No answers leak.** No dev pair appears in train.
+- **Dev-mismatched is clean.** Its 12 shared premises are all 5 words or fewer.
+- **Dev-matched shares premises, mostly in travel.** 238 of the 308 rows are travel (12% of travel rows) and 40 are slate. 284 of the 308 have the **same `promptID`** as in train. These are the reused premises from step 5: the same premise was given to several writers, and one writer's hypotheses went to train while another's went to dev. They're mostly long premises, so this is a real leak of context: a model has seen the premise, but not these hypotheses or their labels.
+- **Shared hypotheses are short and generic** ("I am not sure.", "I agree."), so they don't matter.
+
+**What I'll do:** I keep the dev sets unchanged so my numbers stay comparable to published ones. For the main models, I'll also report dev-matched accuracy without the 308 shared-premise rows. A model that scores much higher on those rows is using memorized premises.
+
 ## What this means for the project
 1. **MNLI has real annotation artifacts in the hypotheses.** They are strongest for contradiction (negation words), clear for neutral (adding reasons or extra detail: "because", "also"), and weakest for entailment.
 2. **A simple word-counting model with no premise gets 47.4%, or 51.3% with the length bias corrected**, 14–18 points above the floor. So any model's accuracy has to be read against that: part of what models learn on MNLI can be these clues rather than inference.
@@ -294,4 +330,5 @@ A strong word like "never" is barely affected, because the correction is only 0.
 - **Unseeded, ungrouped split:** my first split sampled rows with no seed. Results weren't reproducible, and the same premise ended up on both sides.
 - **Sign error in the bias correction:** I added the average word's PMI instead of subtracting it, which doubled the bias. Accuracy fell to 39.7%. Lesson: after a fix, check that it did what I intended (here, the predicted shares), not just the accuracy.
 - **Columns made by hand:** my first version of the correction read a `weigth` column that only existed because I'd added it in the notebook. A shared function should compute what it needs from its inputs.
+- **Checking assumptions late:** I checked the data structure (step 5) after modelling on it (step 4). It held, but data-quality checks should come first.
 - **Predictions:** I didn't write predictions before some experiments. From now on, I write them first.

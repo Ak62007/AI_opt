@@ -19,6 +19,8 @@ A hands-on lab where I implement what I've learned and find out **which techniqu
 | [02_length_analysis](notebooks/02_length_analysis.ipynb) | Premise and hypothesis lengths; how well length alone predicts the label |
 | [03_word_label_associations](notebooks/03_word_label_associations.ipynb) | Which hypothesis words give away the label (PMI), checked with two controls |
 | [04_hypothesis_only_classifiers](notebooks/04_hypothesis_only_classifiers.ipynb) | Classifiers that never see the premise: majority vote, summed PMI, bias correction |
+| [05_premise_reuse](notebooks/05_premise_reuse.ipynb) | Checks my assumptions about the data: hypotheses per premise, label patterns, IDs, duplicates |
+| [06_train_dev_overlap](notebooks/06_train_dev_overlap.ipynb) | Whether dev examples, premises or hypotheses also appear in train |
 
 Findings: [docs/findings/phase0_eda.md](docs/findings/phase0_eda.md).
 
