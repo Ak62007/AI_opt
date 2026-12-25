@@ -9,6 +9,7 @@ A hands-on lab where I implement what I've learned and find out **which techniqu
 |---|---|
 | `notebooks/` | The work, one notebook per task, numbered in the order to read them |
 | `src/scripts/` | Code shared between notebooks |
+| `splits/` | The saved validation split (load it with `load_split()` from `src/scripts/utils.py`) |
 | `docs/findings/` | What the results mean, one file per phase |
 | `docs/decisions.md` | What I decided, why, and when |
 
@@ -21,6 +22,7 @@ A hands-on lab where I implement what I've learned and find out **which techniqu
 | [04_hypothesis_only_classifiers](notebooks/04_hypothesis_only_classifiers.ipynb) | Classifiers that never see the premise: majority vote, summed PMI, bias correction |
 | [05_premise_reuse](notebooks/05_premise_reuse.ipynb) | Checks my assumptions about the data: hypotheses per premise, label patterns, IDs, duplicates |
 | [06_train_dev_overlap](notebooks/06_train_dev_overlap.ipynb) | Whether dev examples, premises or hypotheses also appear in train |
+| [07_validation_split](notebooks/07_validation_split.ipynb) | The final train/validation split: grouped by premise, stratified by genre, saved to `splits/` |
 
 Findings: [docs/findings/phase0_eda.md](docs/findings/phase0_eda.md).
 

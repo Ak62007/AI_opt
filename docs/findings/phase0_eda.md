@@ -1,7 +1,7 @@
 # Phase 0: EDA on MNLI
 
-**Status (2026-12-22):** steps 1–6 done. Next: the final validation split.
-**Notebooks:** steps 1–2 in [`01_data_overview`](../../notebooks/01_data_overview.ipynb), step 3 in [`02_length_analysis`](../../notebooks/02_length_analysis.ipynb), step 4 in [`03_word_label_associations`](../../notebooks/03_word_label_associations.ipynb) (PMI and controls) and [`04_hypothesis_only_classifiers`](../../notebooks/04_hypothesis_only_classifiers.ipynb) (classifiers and the bias correction), step 5 in [`05_premise_reuse`](../../notebooks/05_premise_reuse.ipynb), step 6 in [`06_train_dev_overlap`](../../notebooks/06_train_dev_overlap.ipynb). **Shared code:** `src/scripts/pmi_calculation.py`.
+**Status (2026-12-25):** steps 1–6 and the final validation split done. Next: the evaluation and benchmark harnesses, then the baselines.
+**Notebooks:** steps 1–2 in [`01_data_overview`](../../notebooks/01_data_overview.ipynb), step 3 in [`02_length_analysis`](../../notebooks/02_length_analysis.ipynb), step 4 in [`03_word_label_associations`](../../notebooks/03_word_label_associations.ipynb) (PMI and controls) and [`04_hypothesis_only_classifiers`](../../notebooks/04_hypothesis_only_classifiers.ipynb) (classifiers and the bias correction), step 5 in [`05_premise_reuse`](../../notebooks/05_premise_reuse.ipynb), step 6 in [`06_train_dev_overlap`](../../notebooks/06_train_dev_overlap.ipynb), the validation split in [`07_validation_split`](../../notebooks/07_validation_split.ipynb). **Shared code:** `src/scripts/pmi_calculation.py`, `src/scripts/utils.py`.
 
 ## The big question
 In MNLI, a crowdworker read a premise and wrote three hypotheses: one definitely true (entailment), one that might be true (neutral) and one definitely false (contradiction).
@@ -311,6 +311,28 @@ The dev sets are my test sets, so I checked whether their examples, premises or 
 
 **What I'll do:** I keep the dev sets unchanged so my numbers stay comparable to published ones. For the main models, I'll also report dev-matched accuracy without the 308 shared-premise rows. A model that scores much higher on those rows is using memorized premises.
 
+## The final validation split
+I need a set to make choices on (hyperparameters, features, which model is better), so the dev sets stay untouched for the final numbers. Steps 5 and 6 decided how to build it.
+
+- **Groups:** rows that share a `promptID` or a normalized premise get the same group. That gives 127,926 groups, slightly fewer than the 128,107 `promptID`s, because the same sentence sometimes has several IDs.
+- **Split:** I sampled groups, not rows, with the same fraction from each genre. Result: **382,725 train rows and 9,977 validation rows** (3,258 groups).
+- **No leaks:** train and validation share no `promptID` and no normalized premise. My earlier working split still shared a premise for 0.20% of held-out rows.
+
+| Share of rows | Train | Validation | Dev-matched |
+|---|---|---|---|
+| Fiction | 19.7% | 19.8% | 20.1% |
+| Government | 19.7% | 19.7% | 19.8% |
+| Slate | 19.7% | 19.5% | 19.9% |
+| Telephone | 21.2% | 21.3% | 20.0% |
+| Travel | 19.7% | 19.8% | 20.1% |
+| Entailment | 33.3% | 33.3% | 35.4% |
+| Neutral | 33.3% | 33.3% | 31.8% |
+| Contradiction | 33.3% | 33.3% | 32.7% |
+
+Validation looks like train, and close to dev-matched. The one real difference is the labels: **dev-matched has more entailment, so always guessing entailment gets 35.4% there**, not 33.3%.
+
+The validation `promptID`s are saved in `splits/mnli_val_prompt_ids.json`, and `load_split()` reads them, so every later model uses exactly the same rows.
+
 ## What this means for the project
 1. **MNLI has real annotation artifacts in the hypotheses.** They are strongest for contradiction (negation words), clear for neutral (adding reasons or extra detail: "because", "also"), and weakest for entailment.
 2. **A simple word-counting model with no premise gets 47.4%, or 51.3% with the length bias corrected**, 14–18 points above the floor. So any model's accuracy has to be read against that: part of what models learn on MNLI can be these clues rather than inference.
@@ -331,4 +353,6 @@ The dev sets are my test sets, so I checked whether their examples, premises or 
 - **Sign error in the bias correction:** I added the average word's PMI instead of subtracting it, which doubled the bias. Accuracy fell to 39.7%. Lesson: after a fix, check that it did what I intended (here, the predicted shares), not just the accuracy.
 - **Columns made by hand:** my first version of the correction read a `weigth` column that only existed because I'd added it in the notebook. A shared function should compute what it needs from its inputs.
 - **Checking assumptions late:** I checked the data structure (step 5) after modelling on it (step 4). It held, but data-quality checks should come first.
+- **Wrong column:** I first built the split's groups from the hypothesis instead of the premise. The group count looked almost right (128,078 instead of 127,926), and my check passed because it only tested one `promptID`. Lesson: a check has to cover every row, not one example.
+- **Splitting rows instead of groups:** my first attempt at the split passed rows to `train_test_split`, which would have brought the leak back. Split the table of groups, then map back to rows.
 - **Predictions:** I didn't write predictions before some experiments. From now on, I write them first.

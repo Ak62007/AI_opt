@@ -16,11 +16,18 @@ What I decided, why, and when. Newest at the bottom of each section.
 - Metrics: accuracy (headline), per-class F1 and a confusion matrix, with fixed seeds.
 - Label mappings must be explicit wherever labels cross a boundary. In MNLI: 0 = entailment, 1 = neutral, 2 = contradiction. Other datasets and model checkpoints may use different orders.
 - HANS has 2 labels (entailment / non-entailment), so 3-way predictions need a mapping. SNLI has examples with no gold label, which need handling.
-- **Still open:** whether the final validation split is grouped by `promptID` (decide after EDA steps 5–6).
+- **2026-12-25, final validation split:** 9,977 validation rows and 382,725 train rows, from `notebooks/07_validation_split.ipynb`. It replaces the 80/20 working split for everything after the EDA.
+  - **Grouped** by `promptID` and normalized premise text, so no premise is on both sides (EDA steps 5–6 showed both are needed).
+  - **Stratified by genre**, seed 42. Labels stay balanced without stratifying, because almost every group has one of each.
+  - **About 10,000 rows**, the same size as each dev set. At 80% accuracy the standard error is about 0.4 points, so differences well under 1 point may just be luck.
+  - **Saved** as a list of 3,263 validation `promptID`s in `splits/mnli_val_prompt_ids.json`. Always load it with `load_split()` from `src/scripts/utils.py`; never resample.
+- **2026-12-25:** every choice (hyperparameters, features, early stopping, which model is better) is made on validation. The test sets are only for the final numbers of a finished model.
+- **2026-12-25:** the majority baseline on dev-matched is **35.4%**, not 33.3%, because its labels aren't perfectly balanced. Compare dev-matched results with that.
 
 ## Data
 - Source: Hugging Face `nyu-mll/multi_nli` (it has `promptID` and genre; the GLUE version doesn't). The parse columns are dropped.
-- Plan: pin the dataset revision, and push the processed split to a private HF dataset repo so every machine uses the same split. **Not done yet.**
+- Plan: pin the dataset revision, and push the processed split to a private HF dataset repo so every machine uses the same split. **Not done yet.** The split's IDs are saved in this repo, so it can already be rebuilt on any machine.
+- **2026-12-25:** keep the junk pairs from EDA step 5 (placeholder hypotheses, duplicates with conflicting labels), so train stays as published. They're about 250 rows.
 
 ## Hardware and benchmarking
 - **Training:** Kaggle (2× T4, no bf16, no FlashAttention 2). Pin the environment.
